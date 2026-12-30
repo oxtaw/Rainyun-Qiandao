@@ -2534,7 +2534,9 @@ def run_all_accounts():
     logger.info("任务完成，执行最终清理...")
     cleanup_zombie_processes()
     
-    return success_count > 0
+    # 全部账号成功才算成功：部分成功返回 False 使进程 exit 1，
+    # workflow 不写当日状态缓存，下次运行会重试失败账号（已签到账号会判已签到跳过）
+    return success_count == len(accounts)
 
 
 def init_selenium(account_id: str, proxy: str = None):
