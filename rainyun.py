@@ -1986,6 +1986,39 @@ def generate_summary_report(results, fmt='html'):
     return '\n'.join(lines)
 
 
+def send_notify_push(final_results):
+    """自用推送（cloudflare-notify）：密钥只从环境变量 NOTIFY_KEY 读取，
+    对应 GitHub Secrets，不要硬编码。未配置时静默跳过，推送失败不影响签到结果。"""
+    key = os.getenv("NOTIFY_KEY", "").strip()
+    if not key:
+        return False
+    base = os.getenv(
+        "NOTIFY_BASE_URL", "https://cloudflare-notify.ddhhhjk16.workers.dev"
+    ).strip().rstrip("/")
+    desp = " ".join(
+        f"账号{i + 1}{'成功' if r and r.get('status') else '失败'}"
+        for i, r in enumerate(final_results)
+    ) or "无账号"
+    try:
+        import json
+        import urllib.parse
+        import urllib.request
+        url = (
+            f"{base}/{urllib.parse.quote(key, safe='')}.send?"
+            + urllib.parse.urlencode({"text": "雨云签到", "desp": desp})
+        )
+        with urllib.request.urlopen(url, timeout=15) as resp:
+            result = json.loads(resp.read().decode("utf-8", "ignore") or "{}")
+        if result.get("ok") or result.get("code") == 0:
+            logging.info(f"自用推送成功: {desp}")
+            return True
+        logging.error(f"自用推送失败: {result.get('message') or result.get('errmsg')}")
+        return False
+    except Exception as e:
+        logging.error(f"自用推送异常: {e}")
+        return False
+
+
 def send_pushplus_notification(token, title, content):
     """发送 PushPlus 通知"""
     import requests
@@ -2530,6 +2563,9 @@ def run_all_accounts():
             title = f"雨云签到: {success_count}/{len(accounts)} 成功"
             notification_manager.send_all(title, context)
     
+    # 自用推送：每次跑完都推（都成功/部分成功/都失败），账号1/账号2 逐个标成功失败
+    send_notify_push(final_results)
+
     # 任务结束后再次清理
     logger.info("任务完成，执行最终清理...")
     cleanup_zombie_processes()
